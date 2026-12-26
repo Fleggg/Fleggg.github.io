@@ -1,0 +1,10 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "be.recharge.e2008",
+      "sha256_cert_fingerprints": ["C4:86:22:8D:B8:36:C6:B6:1F:63:02:76:3B:6C:ED:72:C9:93:CF:4F:6F:18:4A:E5:63:7C:C6:DD:1F:AC:09:CF"]
+    }
+  }
+]

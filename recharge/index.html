@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#0B1733">
+<meta name="color-scheme" content="dark">
+<meta property="og:title" content="Recharge e-2008">
+<meta property="og:description" content="Ouvrir pour recevoir l'alerte 10 minutes avant la fin.">
+<title>Recharge e-2008</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 60 60'%3E%3Crect width='60' height='60' rx='14' fill='%230B1733'/%3E%3Cpath d='M12 17h10v26H12q-4 0-4-4V21q0-4 4-4z' fill='%235A74B2'/%3E%3Crect x='25' y='10' width='4' height='40' rx='2' fill='%23F2F5FC'/%3E%3Cpath d='M32 17h16q4 0 4 4v18q0 4-4 4H32z' fill='%23F27C8F'/%3E%3C/svg%3E">
+<style>
+  @font-face { font-family: Barlow; font-weight: 400; font-display: swap; src: url(barlow-400.woff2) format("woff2"); }
+  @font-face { font-family: Barlow; font-weight: 500; font-display: swap; src: url(barlow-500.woff2) format("woff2"); }
+  @font-face { font-family: "Barlow étroit"; font-weight: 500; font-display: swap; src: url(barlow-etroit-500.woff2) format("woff2"); }
+
+  /* Le design system de l'application, voir Design.kt dans github.com/Fleggg/recharge */
+  :root {
+    --nuit: #0B1733; --nuit1: #152550; --nuit2: #263B70; --bleu: #5A74B2;
+    --brume: #A6B5D8; --lune: #F2F5FC; --rose: #F27C8F;
+  }
+  * { box-sizing: border-box; margin: 0; }
+  body {
+    min-height: 100vh; min-height: 100dvh;
+    display: flex; flex-direction: column;
+    max-width: 480px; margin: 0 auto;
+    padding: 88px 24px max(16px, env(safe-area-inset-bottom));
+    background: var(--nuit); color: var(--lune);
+    font: 500 18px/24px Barlow, system-ui, sans-serif;
+  }
+  html { background: var(--nuit); }
+  .chiffres { font-family: "Barlow étroit", Barlow, system-ui, sans-serif; font-variant-numeric: tabular-nums; }
+  .discret { color: var(--brume); }
+  h1 { font-size: 104px; line-height: 104px; font-weight: 500; letter-spacing: -2px; white-space: nowrap; }
+  h1 span { font-size: .46em; letter-spacing: 0; color: var(--brume); }
+  #fin { font-size: 40px; line-height: 48px; }
+  .jauge { margin-top: 40px; }
+  .reperes { position: relative; height: 28px; font-size: 20px; }
+  .reperes span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
+  .batterie { display: flex; gap: 3px; height: 96px; margin-top: 10px; border-radius: 16px; overflow: hidden; }
+  .batterie i { border-radius: 4px; flex: 0 0 auto; }
+  .batterie i:last-child { flex: 1 1 0; }
+  .bas { margin-top: auto; padding-top: 40px; display: grid; gap: 8px; }
+  .bouton {
+    display: flex; align-items: center; justify-content: center; min-height: 56px; padding: 8px 24px;
+    border-radius: 28px; background: var(--lune); color: var(--nuit); text-decoration: none; text-align: center;
+  }
+  .lien { display: flex; align-items: center; justify-content: center; min-height: 48px; color: var(--brume); text-decoration: none; }
+  a:focus-visible { outline: 3px solid var(--bleu); outline-offset: 3px; }
+  [hidden] { display: none !important; }
+  @media (max-width: 380px) { h1 { font-size: 88px; line-height: 88px; } body { padding-top: 56px; } }
+  @media (max-height: 640px) { body { padding-top: 24px; } .jauge { margin-top: 24px; } .batterie { height: 64px; } }
+</style>
+</head>
+<body>
+<main>
+  <p id="etat" class="discret"></p>
+  <h1 id="valeur" class="chiffres">e-2008</h1>
+  <p id="fin" class="chiffres"></p>
+  <div id="jauge" class="jauge" hidden>
+    <div class="reperes chiffres"><span id="niveau"></span><span id="cible" class="discret"></span></div>
+    <div class="batterie" aria-hidden="true"><i id="deja"></i><i id="ajoute"></i><i id="reste"></i><i id="vide"></i></div>
+  </div>
+  <p id="aide" class="discret" hidden>Ce lien ne contient pas de recharge valable.</p>
+</main>
+<nav class="bas">
+  <a id="ouvrir" class="bouton" hidden>Recevoir l'alerte dans l'application</a>
+  <a id="installer" class="lien" href="https://github.com/Fleggg/recharge#readme">Installer l'application</a>
+</nav>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const MINUTE = 60000, HEURE = 60 * MINUTE;
+const BORNES = ["PRISE_14A", "RUE_7", "RUE_11", "RAPIDE_50", "RAPIDE_100"];
+
+// Mêmes règles que LienPartage.kt : une valeur impossible et le lien entier est ignoré.
+function lire(texte, maintenant) {
+  const m = /^#?(\d{1,2})-(\d{1,3})-([A-Z0-9_]+)-(\d{1,12})-(\d{1,4})$/.exec(texte);
+  if (!m) return null;
+  const [depart, cible, debut, minutes] = [+m[1], +m[2], +m[4] * 1000, +m[5]];
+  if (cible <= depart || cible > 100 || !BORNES.includes(m[3]) || minutes < 1 || minutes > 1440) return null;
+  const fin = debut + minutes * MINUTE;
+  if (debut > maintenant + HEURE || fin < maintenant - 12 * HEURE) return null;
+  return { depart, cible, debut, fin };
+}
+
+const heure = t => new Date(t).toLocaleTimeString("fr-BE", { hour: "2-digit", minute: "2-digit", hour12: false });
+
+function duree(minutes) {
+  const h = Math.floor(minutes / 60), m = minutes % 60, espace = "\u00A0";
+  if (h === 0) return [m, espace + "min"];
+  return m === 0 ? [h, espace + "h"] : [h, espace + "h" + espace, String(m).padStart(2, "0")];
+}
+
+function ecrireValeur(morceaux) {
+  $("valeur").replaceChildren(...morceaux.map(x => {
+    if (/^\d+$/.test(x)) return String(x);
+    const unite = document.createElement("span");
+    unite.textContent = x;
+    return unite;
+  }));
+}
+
+function afficher() {
+  const maintenant = Date.now(), fragment = location.hash.slice(1), r = lire(fragment, maintenant);
+  $("jauge").hidden = !r;
+  $("aide").hidden = !fragment || !!r;
+  $("ouvrir").hidden = !r || !/Android/i.test(navigator.userAgent) || maintenant >= r.fin;
+  if (!r) return;
+
+  const finie = maintenant >= r.fin;
+  const demain = new Date(r.fin).toDateString() !== new Date(maintenant).toDateString() && !finie;
+  $("etat").textContent = finie ? "Recharge terminée" : "Il reste";
+  ecrireValeur(finie ? [r.cible, "\u00A0%"] : duree(Math.ceil((r.fin - maintenant) / MINUTE)));
+  $("fin").innerHTML = `<span class="discret">${finie ? "Depuis" : demain ? "Fin demain à" : "Fin à"}</span> ${heure(r.fin)}`;
+  document.title = `e-2008, fin à ${heure(r.fin)}`;
+
+  // La page ne connaît pas la courbe de la voiture : avancement régulier, à quelques pourcents près.
+  const part = Math.min(1, Math.max(0, (maintenant - r.debut) / (r.fin - r.debut)));
+  const niveau = Math.floor(r.depart + (r.cible - r.depart) * part);
+  const tailles = { deja: r.depart, ajoute: niveau - r.depart, reste: r.cible - niveau, vide: 100 - r.cible };
+  const couleurs = { deja: "bleu", ajoute: "rose", reste: "nuit2", vide: "nuit1" };
+  for (const [id, taille] of Object.entries(tailles)) {
+    $(id).style.cssText = `width:${taille}%;background:var(--${couleurs[id]})`;
+    $(id).hidden = taille <= 0;
+  }
+  const placer = (id, p) => { $(id).textContent = p + "\u00A0%"; $(id).style.left = Math.min(93, Math.max(7, p)) + "%"; };
+  placer("niveau", niveau);
+  placer("cible", r.cible);
+  $("cible").hidden = r.cible - niveau < 14;
+
+  $("ouvrir").href = `intent://chrono#${fragment}#Intent;scheme=recharge;package=be.recharge.e2008;` +
+    `S.browser_fallback_url=${encodeURIComponent($("installer").href)};end`;
+}
+
+addEventListener("hashchange", afficher);
+afficher();
+setInterval(afficher, 10000);
+</script>
+</body>
+</html>
